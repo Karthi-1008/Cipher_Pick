@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# CipherPick output and scratch files - never commit your packed images
+model.pkl
+model-*-of-*.pkl
+restored_images/
+.cipherpick-tmp-*
