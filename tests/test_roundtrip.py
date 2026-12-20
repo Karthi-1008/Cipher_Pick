@@ -31,7 +31,7 @@ def photos(tmp_path):
         "trip/exact.webp": cp.CHUNK * 2,          # exact multiple of the chunk size
         "trip/day 1/shot.heic": 2_500_000,
         "நினைவுகள்/படம்.jpeg": 700_000,
-        "notes.txt": 50,                          # not an image, must be ignored
+        "notes.txt": 50,                          # not an image, packed in the default mode
     }
     for name, size in files.items():
         (root / name).write_bytes(os.urandom(size))
@@ -42,21 +42,29 @@ def images_only(root: Path):
     return {p.relative_to(root).as_posix(): sha(p) for p in cp.find_images(root)}
 
 
+def everything(root: Path):
+    return {p.relative_to(root).as_posix(): sha(p) for p in cp.find_files(root)}
+
+
+def restored(out: Path):
+    return {p.relative_to(out).as_posix(): sha(p) for p in out.rglob("*") if p.is_file()}
+
+
 def test_single_file_roundtrip(photos, tmp_path):
-    before = images_only(photos)
+    before = everything(photos)
     result = cp.pack_folder(photos, PASSWORD, show_progress=False)
     assert [p.name for p in result.outputs] == ["model.pkl"]
-    assert result.files == len(before) == 7
+    assert result.files == len(before) == 8
+    assert "notes.txt" in before
 
     out = tmp_path / "restored"
     count = cp.unpack_parts(cp.find_parts(result.outputs[0]), out, PASSWORD, show_progress=False)
-    assert count == 7
-    after = {p.relative_to(out).as_posix(): sha(p) for p in out.rglob("*") if p.is_file()}
-    assert after == before
+    assert count == 8
+    assert restored(out) == before
 
 
 def test_split_roundtrip(photos, tmp_path):
-    before = images_only(photos)
+    before = everything(photos)
     result = cp.pack_folder(photos, PASSWORD, split_bytes=2 * 1024 * 1024, show_progress=False)
     assert len(result.outputs) > 1
     assert result.outputs[0].name.startswith("model-00001-of-")
@@ -68,8 +76,7 @@ def test_split_roundtrip(photos, tmp_path):
 
     out = tmp_path / "restored"
     cp.unpack_parts(from_part, out, PASSWORD, show_progress=False)
-    after = {p.relative_to(out).as_posix(): sha(p) for p in out.rglob("*") if p.is_file()}
-    assert after == before
+    assert restored(out) == before
 
 
 def test_wrong_password(photos, tmp_path):
@@ -110,13 +117,79 @@ def test_output_looks_like_random_bytes(photos):
 
 
 def test_originals_untouched_and_rerun_replaces_output(photos):
-    before = images_only(photos)
+    before = everything(photos)
     cp.pack_folder(photos, PASSWORD, show_progress=False)
     cp.pack_folder(photos, PASSWORD, split_bytes=2 * 1024 * 1024, show_progress=False)
     names = sorted(p.name for p in cp.existing_outputs(photos))
     assert "model.pkl" not in names     # the old single file was replaced by parts
-    assert images_only(photos) == before
+    assert everything(photos) == before     # packed files are never counted as originals
     assert not list(photos.glob(cp.TMP_PREFIX + "*"))
+
+
+def test_images_only_mode(photos, tmp_path):
+    before = images_only(photos)
+    result = cp.pack_folder(photos, PASSWORD, show_progress=False, images_only=True)
+    assert result.files == len(before) == 7
+    out = tmp_path / "restored"
+    cp.unpack_parts(result.outputs, out, PASSWORD, show_progress=False)
+    assert restored(out) == before
+    assert not (out / "notes.txt").exists()
+
+
+def test_any_kind_of_file_roundtrip(tmp_path):
+    root = tmp_path / "stuff"
+    (root / "docs" / "deep" / "er").mkdir(parents=True)
+    files = {
+        "report.pdf": 120_000,
+        "movie.mp4": cp.CHUNK * 4 + 7,
+        "archive.zip": 333_333,
+        "setup.exe": 900_000,
+        "data.sqlite": 65_536,
+        "script.py": 400,
+        "README": 90,                      # no extension
+        ".env": 30,                        # hidden file
+        "Makefile": 12,
+        "weird.name.with.dots.tar.gz": 5_000,
+        "docs/deep/er/sheet.xlsx": 70_000,
+        "docs/résumé (final) #2.docx": 20_000,
+        "zero.bin": 0,
+    }
+    for name, size in files.items():
+        (root / name).write_bytes(os.urandom(size))
+    before = everything(root)
+    assert len(before) == len(files)
+
+    result = cp.pack_folder(root, PASSWORD, split_bytes=2 * 1024 * 1024, show_progress=False)
+    assert result.files == len(files)
+    out = tmp_path / "restored"
+    cp.unpack_parts(cp.find_parts(root), out, PASSWORD, show_progress=False)
+    assert restored(out) == before
+
+
+def test_own_output_is_never_packed(tmp_path):
+    root = tmp_path / "f"
+    root.mkdir()
+    (root / "a.txt").write_bytes(b"hello")
+    first = cp.pack_folder(root, PASSWORD, show_progress=False)
+    (root / ".cipherpick-tmp-00001").write_bytes(b"leftover")
+    second = cp.pack_folder(root, PASSWORD, show_progress=False)
+    assert first.files == second.files == 1
+    out = tmp_path / "restored"
+    cp.unpack_parts(second.outputs, out, PASSWORD, show_progress=False)
+    assert sorted(restored(out)) == ["a.txt"]
+
+
+@pytest.mark.skipif(not hasattr(os, "symlink"), reason="symlinks not available")
+def test_broken_link_is_skipped_not_fatal(tmp_path):
+    root = tmp_path / "f"
+    root.mkdir()
+    (root / "ok.bin").write_bytes(b"data")
+    try:
+        os.symlink(root / "missing-target", root / "dangling")
+    except (OSError, NotImplementedError):
+        pytest.skip("cannot create symlinks here")
+    result = cp.pack_folder(root, PASSWORD, show_progress=False)
+    assert result.files == 1 and len(result.skipped) == 1
 
 
 def test_empty_folder_and_empty_password(tmp_path):

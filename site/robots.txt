@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://karthi-1008.github.io/CipherPick/sitemap.xml

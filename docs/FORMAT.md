@@ -49,14 +49,20 @@ When all parts are decrypted and joined in order, the plaintext is a sequence of
 The stream ends with a record whose path length is `0`.
 
 Because paths are inside the encrypted stream, file names and folder structure are hidden
-too, not just the picture data.
+too, not just the file contents.
 
 ## Splitting
 
 Parts are cut by size after encryption blocks are formed: a part holds
-`floor(part_size / (1 MiB + 16))` blocks (at least one). A single image can therefore
+`floor(part_size / (1 MiB + 16))` blocks (at least one). A single file can therefore
 continue from the end of one part into the start of the next. All parts are needed to
 restore, and they are read in numeric order.
+
+## File types
+
+Records are plain bytes, so any kind of file can be stored: the format never looks at a
+file's extension or content. (Version 1.0 only chose image files when packing; the format
+itself is unchanged, so packed files from 1.0 open in 1.1 and the other way round.)
 
 ## What an observer can still see
 

@@ -17,5 +17,6 @@ Thumbs.db
 # CipherPick output and scratch files - never commit your packed images
 model.pkl
 model-*-of-*.pkl
+restored_files/
 restored_images/
 .cipherpick-tmp-*

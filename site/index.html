@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CipherPick: lock a folder of any files into one password-protected file</title>
+<meta name="description" content="CipherPick packs a whole folder of files (photos, videos, documents, anything) into one AES-256-GCM encrypted file and restores them byte for byte. Free, open source, one Python script.">
+<link rel="canonical" href="https://karthi-1008.github.io/CipherPick/">
+<link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+<meta name="theme-color" content="#0E2A2F">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CipherPick: one folder, one password, one file">
+<meta property="og:description" content="Lock any folder of files into a single AES-256-GCM encrypted file and get the exact same files back.">
+<meta property="og:url" content="https://karthi-1008.github.io/CipherPick/">
+<meta property="og:image" content="https://karthi-1008.github.io/CipherPick/assets/social-preview.png">
+<meta property="og:image:alt" content="CipherPick logo and tagline">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="styles.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"CipherPick","description":"Lock a folder of any files into one password-protected file with AES-256-GCM, and restore them byte for byte.","codeRepository":"https://github.com/Karthi-1008/CipherPick","programmingLanguage":"Python","license":"https://opensource.org/licenses/MIT","author":{"@type":"Person","name":"A. Karthikeyan"}}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/logo.svg" alt="" width="34" height="34">CipherPick</a>
+    <nav aria-label="Main">
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#start">Get started</a></li>
+        <li><a href="#security">Security</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li><a href="https://github.com/Karthi-1008/CipherPick">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap hero">
+    <h1>One folder. One password. One file.</h1>
+    <p class="lead">CipherPick locks a whole folder of files, any kind, into a single encrypted file, and gives you back the exact same files whenever you want them.</p>
+    <div class="btns">
+      <a class="btn primary" href="#start">Get started</a>
+      <a class="btn ghost" href="https://github.com/Karthi-1008/CipherPick">View on GitHub</a>
+    </div>
+    <p class="badges">Python 3.9+ · AES-256-GCM · Windows, macOS, Linux · MIT license</p>
+  </div>
+
+  <section id="features"><div class="wrap">
+    <h2>What it does</h2>
+    <div class="grid">
+      <div class="card"><h3>Any kind of file</h3><p>Photos, videos, PDFs, documents, ZIPs, installers, hidden files, files with no extension. Prefer only pictures? Choose images only when packing.</p></div>
+      <div class="card"><h3>Nothing is lost</h3><p>Files are never decoded, resized or recompressed. You get the same bytes back, with the same names and folders.</p></div>
+      <div class="card"><h3>Real encryption</h3><p>AES-256-GCM with a key derived from your password by scrypt. Edited, truncated or damaged files are detected, not silently restored wrong.</p></div>
+      <div class="card"><h3>Gentle on memory</h3><p>Files are streamed in 1 MB pieces, so large folders and big videos don't need big amounts of RAM.</p></div>
+      <div class="card"><h3>Split if you need to</h3><p>Type a size in MB and the output becomes numbered parts. Unpacking finds and joins them for you.</p></div>
+      <div class="card"><h3>Originals stay put</h3><p>CipherPick only reads your files. It never modifies or deletes them.</p></div>
+    </div>
+  </div></section>
+
+  <section id="how"><div class="wrap">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li><h3>Pack</h3><p>CipherPick walks your folder, subfolders included, and writes each file's relative path, size and raw bytes into one stream.</p></li>
+      <li><h3>Encrypt</h3><p>Your password becomes a 256-bit key with scrypt. The stream is encrypted with AES-256-GCM in 1 MB blocks, so even file names are hidden.</p></li>
+      <li><h3>Split (optional)</h3><p>If you chose a part size, the output is cut into numbered files of about that size.</p></li>
+      <li><h3>Unpack</h3><p>The same steps in reverse. Every block is verified before it is used, and each file returns with its original name and folder.</p></li>
+    </ol>
+    <figure>
+      <img src="assets/how-it-works.svg" alt="A folder of files is packed into model.pkl and unpacked into the same files" width="1200" height="330">
+      <figcaption>Pack, then unpack: the same files come back.</figcaption>
+    </figure>
+    <p>The exact byte layout is documented in <a href="https://github.com/Karthi-1008/CipherPick/blob/main/docs/FORMAT.md">docs/FORMAT.md</a>.</p>
+  </div></section>
+
+  <section id="start"><div class="wrap">
+    <h2>Get started</h2>
+    <p>You need Python 3.9 or newer. On Windows, install it from <a href="https://www.python.org/downloads/">python.org</a> and tick <strong>Add python.exe to PATH</strong>.</p>
+<pre><code>git clone https://github.com/Karthi-1008/CipherPick.git
+cd CipherPick
+pip install -r requirements.txt
+python cipherpick.py</code></pre>
+    <p>No git? Use <strong>Code &gt; Download ZIP</strong> on the <a href="https://github.com/Karthi-1008/CipherPick">GitHub page</a>. CipherPick then asks you one question at a time:</p>
+<pre><code>Choose 1 or 2: 1
+Paste the folder that has your files:
+&gt; D:\Photos\Holiday
+
+What should be packed?
+[1] Everything: any kind of file (default)
+[2] Images only
+
+Split into parts? Type a size in MB, or press Enter for one file:
+Choose a password (typing is hidden):</code></pre>
+    <p>The packed file appears next to your files as <code>model.pkl</code>, or <code>model-00001-of-00019.pkl</code> and so on if you chose a split size. To restore, run it again, choose <strong>2</strong>, paste the packed file (any part) and type your password. Files land in a <code>restored_files</code> folder next to it, or anywhere you point it.</p>
+    <figure>
+      <img src="assets/terminal-demo.svg" alt="CipherPick packing a folder in the terminal, with a progress bar" width="1000" height="638">
+      <figcaption>An illustration of the terminal screens. Real speed depends on your disk.</figcaption>
+    </figure>
+  </div></section>
+
+  <section id="security"><div class="wrap">
+    <h2>Security, honestly</h2>
+    <div class="tablewrap">
+    <table>
+      <thead><tr><th scope="col">Item</th><th scope="col">Value</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Cipher</th><td>AES-256-GCM, authenticated encryption</td></tr>
+        <tr><th scope="row">Key derivation</th><td>scrypt, N = 2<sup>15</sup>, r = 8, p = 1</td></tr>
+        <tr><th scope="row">Salt</th><td>16 random bytes per part</td></tr>
+        <tr><th scope="row">Block size</th><td>1 MiB of data plus a 16-byte tag</td></tr>
+        <tr><th scope="row">Library</th><td>The well-known <code>cryptography</code> package does all the crypto</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <div class="note"><strong>Your password is the whole lock.</strong> There is no reset and no recovery. If you lose it, your files are gone. Keep a backup of the packed file too.</div>
+    <ul>
+      <li>The <code>.pkl</code> name and lack of any header are camouflage, not protection. The encryption is what keeps people out.</li>
+      <li>It is not a real Python pickle, and CipherPick never unpickles anything, so a packed file can't run code on your computer.</li>
+      <li>Someone holding the file can still see roughly how much data it holds.</li>
+      <li>The project has not had an independent security audit.</li>
+    </ul>
+  </div></section>
+
+  <section id="faq"><div class="wrap">
+    <h2>Questions</h2>
+    <details><summary>Will the packed file be smaller?</summary><p>No, and not much bigger either. Nothing is compressed, so files are stored as they are. That suits photos, videos and ZIPs, which are already compressed.</p></details>
+    <details><summary>What is left out?</summary><p>CipherPick's own packed files, and things that aren't regular files, such as pipes and sockets. Broken shortcuts are reported and skipped. Empty folders aren't stored, only the files inside folders.</p></details>
+    <details><summary>Can I rename the packed file?</summary><p>A single <code>model.pkl</code> can be renamed freely. For split files, keep the generated names and keep every part in one folder.</p></details>
+    <details><summary>What if I type the wrong password?</summary><p>You get three attempts, and nothing is written until the password is right.</p></details>
+    <details><summary>Do files from version 1.0 still open?</summary><p>Yes. The file format did not change in 1.1, which only widened what gets packed.</p></details>
+  </div></section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <img src="assets/logo.svg" alt="" width="44" height="44">
+    <p>Made by <a href="https://github.com/Karthi-1008">A. Karthikeyan</a> · <a href="https://github.com/Karthi-1008/CipherPick/blob/main/LICENSE">MIT license</a> · <a href="https://github.com/Karthi-1008/CipherPick/issues">Report an issue</a></p>
+  </div>
+</footer>
+</body>
+</html>

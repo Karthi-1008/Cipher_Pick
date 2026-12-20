@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-CipherPick - lock a folder of images into one password-protected file.
+CipherPick - lock a folder of files into one password-protected file.
 
     python cipherpick.py
 
-Pack   : reads every image in a folder (subfolders included) and writes one
+Pack   : reads every file in a folder (subfolders included, any file type:
+         photos, videos, documents, archives, programs...) and writes one
          encrypted model.pkl (or several numbered parts) right next to them.
+         You can also choose to pack images only.
 Unpack : asks for the packed file and your password, then restores the exact
-         original images.
+         original files.
 
-Nothing is decoded, re-encoded or compressed, so every image comes back
-byte-for-byte identical. Your original images are never changed or deleted.
+Nothing is decoded, re-encoded or compressed, so every file comes back
+byte-for-byte identical. Your original files are never changed or deleted.
 Files are streamed in 1 MB chunks, so memory use stays small (a few MB).
 """
 
@@ -20,6 +22,7 @@ import getpass
 import os
 import re
 import shutil
+import stat
 import struct
 import sys
 import time
@@ -37,7 +40,7 @@ except ImportError:  # pragma: no cover
         input("Press Enter to exit...")
     sys.exit(1)
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # --------------------------------------------------------------------------- #
 # Settings
@@ -57,6 +60,8 @@ IMAGE_EXTS = {
     ".tif", ".tiff", ".heic", ".heif", ".svg", ".ico", ".jp2", ".jxl",
     ".raw", ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2",
 }
+
+RESTORE_DIR = "restored_files"   # default folder name used when unpacking
 
 SHARD_RE = re.compile(
     r"^(?P<stem>.+)-(?P<i>\d{5})-of-(?P<n>\d{5})(?P<ext>\.[^.]*)?$", re.IGNORECASE
@@ -141,15 +146,46 @@ def derive_key(password: str, salt: bytes) -> bytes:
     return kdf.derive(password.encode("utf-8"))
 
 
-def find_images(root: Path) -> list:
-    """Every image under root, subfolders included, in a stable order."""
+def is_cipherpick_output(name: str) -> bool:
+    """True for CipherPick's own output and leftover temp files (never packed)."""
+    if name.startswith(TMP_PREFIX):
+        return True
+    if name.lower() == OUT_NAME + OUT_EXT:
+        return True
+    m = SHARD_RE.match(name)
+    return bool(m and m["stem"].lower() == OUT_NAME and (m["ext"] or "").lower() == OUT_EXT)
+
+
+def find_files(root: Path, images_only: bool = False) -> list:
+    """Every regular file under root (any type), subfolders included, in a stable order.
+
+    CipherPick's own packed files are skipped so they never end up inside
+    themselves. Sockets, pipes and device files are skipped as well, because
+    reading them could block forever. With images_only=True only image files
+    are returned.
+    """
+    root = Path(root)
     found = []
     for dirpath, _dirs, files in os.walk(root):
         for name in files:
-            if Path(name).suffix.lower() in IMAGE_EXTS:
-                found.append(Path(dirpath) / name)
+            if is_cipherpick_output(name):
+                continue
+            path = Path(dirpath) / name
+            if images_only and path.suffix.lower() not in IMAGE_EXTS:
+                continue
+            try:
+                if not stat.S_ISREG(path.stat().st_mode):
+                    continue
+            except OSError:
+                pass  # e.g. a broken link: keep it so it is reported as skipped
+            found.append(path)
     found.sort(key=lambda p: p.relative_to(root).as_posix().lower())
     return found
+
+
+def find_images(root: Path) -> list:
+    """Image files only (kept for backward compatibility)."""
+    return find_files(root, images_only=True)
 
 
 def existing_outputs(folder: Path) -> list:
@@ -182,7 +218,7 @@ def safe_join(dest: Path, rel: str) -> Path:
 #     16 bytes  random salt (also makes the key unique per part)
 #     then      AES-256-GCM blocks of 1 MB (+16 byte tag), last block may be shorter
 # There is no header, magic number or length field, so the file looks like
-# random bytes. Inside the encrypted stream, each image is stored as:
+# random bytes. Inside the encrypted stream, each file is stored as:
 #     4 bytes  length of its relative path
 #     n bytes  relative path (UTF-8)
 #     8 bytes  file size
@@ -327,19 +363,25 @@ class PartReader:
 # Pack / unpack (the engine)
 # --------------------------------------------------------------------------- #
 
-def pack_folder(folder, password: str, split_bytes: int = 0, show_progress: bool = True):
-    """Pack every image under `folder` into model.pkl (or numbered parts)."""
+def pack_folder(folder, password: str, split_bytes: int = 0, show_progress: bool = True,
+                images_only: bool = False):
+    """Pack every file under `folder` into model.pkl (or numbered parts).
+
+    Any file type is packed by default; pass images_only=True to pack images only.
+    """
     folder = Path(folder).resolve()
-    images = find_images(folder)
-    if not images:
-        raise CipherPickError("No images found in that folder.")
+    files = find_files(folder, images_only=images_only)
+    if not files:
+        raise CipherPickError(
+            "No images found in that folder." if images_only else "No files found in that folder."
+        )
     if not password:
         raise CipherPickError("The password can't be empty.")
 
     total = 0
-    for img in images:
+    for item in files:
         try:
-            total += img.stat().st_size
+            total += item.stat().st_size
         except OSError:
             pass
     progress = Progress("Packing  ", total) if show_progress else None
@@ -347,13 +389,13 @@ def pack_folder(folder, password: str, split_bytes: int = 0, show_progress: bool
     packed, skipped = 0, []
 
     try:
-        for img in images:
-            rel = img.relative_to(folder).as_posix().encode("utf-8")
+        for item in files:
+            rel = item.relative_to(folder).as_posix().encode("utf-8")
             try:
-                size = img.stat().st_size
-                src = open(img, "rb")
+                size = item.stat().st_size
+                src = open(item, "rb")
             except OSError as exc:
-                skipped.append((img, str(exc)))
+                skipped.append((item, str(exc)))
                 continue
             with src:
                 writer.write(struct.pack(">I", len(rel)) + rel + struct.pack(">Q", size))
@@ -361,7 +403,7 @@ def pack_folder(folder, password: str, split_bytes: int = 0, show_progress: bool
                 while left:
                     block = src.read(min(CHUNK, left))
                     if not block:
-                        raise CipherPickError(f"'{img.name}' changed while packing. Please run again.")
+                        raise CipherPickError(f"'{item.name}' changed while packing. Please run again.")
                     writer.write(block)
                     left -= len(block)
                     if progress:
@@ -440,7 +482,7 @@ def find_parts(target) -> list:
 
 
 def unpack_parts(parts, dest, password: str, show_progress: bool = True) -> int:
-    """Restore every image from the packed parts into dest. Returns the file count."""
+    """Restore every file from the packed parts into dest. Returns the file count."""
     dest = Path(dest).resolve()
     parts = [Path(p) for p in parts]
     total = sum(p.stat().st_size for p in parts)
@@ -537,7 +579,7 @@ def ask_new_password() -> str:
 
 def banner() -> None:
     inner = 41
-    rows = [f"  CipherPick {__version__}", "  Lock a folder of images into one file"]
+    rows = [f"  CipherPick {__version__}", "  Lock a folder of files into one file"]
     say()
     say(paint("  ┌" + "─" * inner + "┐", "36"))
     for i, text in enumerate(rows):
@@ -547,14 +589,32 @@ def banner() -> None:
     say()
 
 
+def ask_images_only() -> bool:
+    while True:
+        raw = ask("What should be packed?\n  [1] Everything: any kind of file (default)\n  [2] Images only\n  >")
+        if raw in ("", "1"):
+            return False
+        if raw == "2":
+            return True
+        say(paint("  Please type 1 or 2, or just press Enter.", "31"))
+
+
 def run_pack() -> None:
-    folder = ask_path("Paste the folder that has your images:", must_be_dir=True)
-    images = find_images(folder)
-    if not images:
-        say(paint("\n  No images were found in that folder (subfolders included).", "31"))
+    folder = ask_path("Paste the folder that has your files:", must_be_dir=True)
+    say()
+    images_only = ask_images_only()
+    files = find_files(folder, images_only=images_only)
+    kind = "images" if images_only else "files"
+    if not files:
+        say(paint(f"\n  No {kind} were found in that folder (subfolders included).", "31"))
         return
-    size = sum(p.stat().st_size for p in images)
-    say(f"\n  Found {len(images)} images, {human(size)} in total (subfolders included).\n")
+    size = 0
+    for p in files:
+        try:
+            size += p.stat().st_size
+        except OSError:
+            pass
+    say(f"\n  Found {len(files)} {kind}, {human(size)} in total (subfolders included).\n")
 
     split_bytes = ask_split()
     old = existing_outputs(folder)
@@ -565,10 +625,10 @@ def run_pack() -> None:
     password = ask_new_password()
     say()
 
-    result = pack_folder(folder, password, split_bytes)
+    result = pack_folder(folder, password, split_bytes, images_only=images_only)
 
-    say(paint("\n  Done! Your images are locked.", "32"))
-    say(f"  Packed {result.files} images into {len(result.outputs)} file(s):")
+    say(paint("\n  Done! Your files are locked.", "32"))
+    say(f"  Packed {result.files} {kind} into {len(result.outputs)} file(s):")
     for out in result.outputs:
         say(f"    {out.name}   ({human(out.stat().st_size)})")
     say(f"  Saved in: {folder}")
@@ -576,7 +636,7 @@ def run_pack() -> None:
         say(paint(f"\n  {len(result.skipped)} file(s) couldn't be read and were skipped:", "33"))
         for path, why in result.skipped[:5]:
             say(f"    {path.name}: {why}")
-    say("\n  Your original images were not touched.")
+    say("\n  Your original files were not touched.")
     say(paint("  Remember your password. There is no way to recover it.", "33"))
 
 
@@ -585,7 +645,7 @@ def run_unpack() -> None:
     parts = find_parts(target)
     say(f"\n  Found {len(parts)} part(s), {human(sum(p.stat().st_size for p in parts))} in total.\n")
 
-    default_dest = parts[0].parent / "restored_images"
+    default_dest = parts[0].parent / RESTORE_DIR
     raw = ask(f"Restore into which folder? Press Enter to use:\n  {default_dest}\n  >")
     dest = Path(os.path.expandvars(raw.strip('"').strip("'"))).expanduser() if raw else default_dest
     if dest.exists() and any(dest.iterdir()):
@@ -604,7 +664,7 @@ def run_unpack() -> None:
             if attempt < 2:
                 say("  Let's try again.")
             continue
-        say(paint(f"\n  Done! Restored {count} images.", "32"))
+        say(paint(f"\n  Done! Restored {count} files.", "32"))
         say(f"  Saved in: {Path(dest).resolve()}")
         return
     say(paint("\n  Too many wrong attempts. Run CipherPick again to retry.", "31"))
@@ -619,8 +679,8 @@ def main() -> None:
         pass
 
     banner()
-    say("  [1]  Pack    lock a folder of images into one protected file")
-    say("  [2]  Unpack  restore your images from a protected file")
+    say("  [1]  Pack    lock a folder of files into one protected file")
+    say("  [2]  Unpack  restore your files from a protected file")
     say()
     try:
         while True:
